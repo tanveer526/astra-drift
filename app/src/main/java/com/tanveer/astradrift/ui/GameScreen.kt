@@ -12,11 +12,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,25 +49,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tanveer.astradrift.audio.SoundBank
 import com.tanveer.astradrift.data.Prefs
-import com.tanveer.astradrift.game.GameEngine
-import com.tanveer.astradrift.game.GameEvent
-import com.tanveer.astradrift.game.GameRenderer
-import com.tanveer.astradrift.game.RunState
+import com.tanveer.astradrift.runner.Command
+import com.tanveer.astradrift.runner.RunEvent
+import com.tanveer.astradrift.runner.RunState
+import com.tanveer.astradrift.runner.RunnerEngine
+import com.tanveer.astradrift.runner.RunnerRenderer
+import com.tanveer.astradrift.runner.RunnerView
 
 private const val PRIVACY_URL = "https://tanveer526.github.io/astra-drift/privacy/"
 private const val TERMS_URL = "https://tanveer526.github.io/astra-drift/terms/"
@@ -82,45 +82,53 @@ fun GameScreen() {
 
     val prefs = remember { Prefs(context) }
     val sound = remember { SoundBank(context) }
-    val engine = remember { GameEngine() }
-    val renderer = remember { GameRenderer(engine) }
+    val engine = remember { RunnerEngine().apply { best = prefs.best } }
+    val renderer = remember { RunnerRenderer(engine) }
+    var runnerView by remember { mutableStateOf<RunnerView?>(null) }
 
     var uiState by remember { mutableStateOf(RunState.READY) }
     var score by remember { mutableIntStateOf(0) }
+    var shards by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(prefs.best) }
     var newBest by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(prefs.muted) }
-    var frameTick by remember { mutableIntStateOf(0) }
+    var flash by remember { mutableFloatStateOf(0f) }
 
     SideEffect {
         sound.muted = muted
         engine.onEvent = { event ->
             when (event) {
-                GameEvent.START -> {
+                RunEvent.START -> {
                     sound.start()
                     haptic(view, HapticFeedbackConstants.CONFIRM)
                 }
 
-                GameEvent.JUMP -> {
+                RunEvent.JUMP -> {
                     sound.jump()
                     haptic(view, HapticFeedbackConstants.CLOCK_TICK)
                 }
 
-                GameEvent.DOUBLE_JUMP -> {
+                RunEvent.DOUBLE_JUMP -> {
                     sound.doubleJump()
                     haptic(view, HapticFeedbackConstants.KEYBOARD_TAP)
                 }
 
-                GameEvent.LAND -> sound.land()
-                GameEvent.STAR -> {
-                    sound.star(engine.starsTaken)
+                RunEvent.SLIDE -> {
+                    sound.slide()
+                    haptic(view, HapticFeedbackConstants.CLOCK_TICK)
+                }
+
+                RunEvent.SHARD -> {
+                    sound.star(engine.shardCount)
                     haptic(view, HapticFeedbackConstants.KEYBOARD_TAP)
                 }
 
-                GameEvent.HIT -> {
+                RunEvent.HIT -> {
                     sound.hit()
                     haptic(view, HapticFeedbackConstants.LONG_PRESS)
                 }
+
+                RunEvent.LAND -> sound.land()
             }
         }
     }
@@ -131,51 +139,60 @@ fun GameScreen() {
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                engine.pause()
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    engine.request(Command.PAUSE)
+                    runnerView?.onPause()
+                }
+
+                Lifecycle.Event.ON_RESUME -> runnerView?.onResume()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runnerView?.onPause()
+        }
     }
 
     LaunchedEffect(Unit) {
-        var previousNanos = 0L
         while (true) {
-            withFrameNanos { now ->
-                val dt = if (previousNanos == 0L) 0f
-                else ((now - previousNanos) / 1_000_000_000.0).toFloat().coerceAtMost(0.045f)
-                previousNanos = now
-
-                engine.update(dt)
+            withFrameNanos {
                 if (engine.score != score) score = engine.score
+                if (engine.shardCount != shards) shards = engine.shardCount
+                val hitFlash = engine.flash
+                if (hitFlash > 0.01f || flash > 0.01f) flash = hitFlash
 
                 val next = engine.state
                 if (next != uiState) {
-                    if (next == RunState.OVER) {
-                        val isRecord = engine.score > prefs.best
-                        if (isRecord) {
-                            prefs.best = engine.score
-                            best = engine.score
+                    when (next) {
+                        RunState.OVER -> {
+                            if (engine.newBest) {
+                                prefs.best = engine.best
+                                best = engine.best
+                                newBest = true
+                            } else {
+                                newBest = false
+                            }
                         }
-                        newBest = isRecord
-                    }
-                    if (next == RunState.RUNNING) {
-                        newBest = false
+
+                        RunState.RUNNING -> newBest = false
+                        else -> Unit
                     }
                     uiState = next
                 }
-                frameTick++
             }
         }
     }
 
     BackHandler(enabled = uiState != RunState.READY) {
         when (uiState) {
-            RunState.RUNNING -> engine.pause()
+            RunState.RUNNING -> engine.request(Command.PAUSE)
             RunState.PAUSED, RunState.OVER -> {
-                engine.quitToReady()
+                engine.request(Command.HOME)
                 score = 0
+                shards = 0
             }
 
             else -> Unit
@@ -187,19 +204,19 @@ fun GameScreen() {
             .fillMaxSize()
             .background(DeepSpace)
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .onSizeChanged { size ->
-                    engine.resize(size.width.toFloat(), size.height.toFloat())
-                    renderer.resize(size.width.toFloat(), size.height.toFloat())
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures { engine.onTap() }
-                }
-        ) {
-            val invalidation = frameTick
-            renderer.draw(this, invalidation)
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                RunnerView(ctx, engine, renderer).also { runnerView = it }
+            }
+        )
+
+        if (flash > 0.01f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFFF3D5A).copy(alpha = flash * 0.26f))
+            )
         }
 
         when (uiState) {
@@ -216,7 +233,8 @@ fun GameScreen() {
             RunState.RUNNING -> Hud(
                 score = score,
                 best = best,
-                onPause = { engine.pause() }
+                shards = shards,
+                onPause = { engine.request(Command.PAUSE) }
             )
 
             RunState.PAUSED -> PauseOverlay(
@@ -225,10 +243,11 @@ fun GameScreen() {
                     muted = !muted
                     prefs.muted = muted
                 },
-                onResume = { engine.resume() },
+                onResume = { engine.request(Command.RESUME) },
                 onQuit = {
-                    engine.quitToReady()
+                    engine.request(Command.HOME)
                     score = 0
+                    shards = 0
                 }
             )
 
@@ -236,14 +255,16 @@ fun GameScreen() {
                 score = score,
                 best = best,
                 newBest = newBest,
-                stardust = engine.starsTaken,
+                shards = shards,
                 onRetry = {
-                    engine.startRun()
+                    engine.request(Command.START)
                     score = 0
+                    shards = 0
                 },
                 onHome = {
-                    engine.quitToReady()
+                    engine.request(Command.HOME)
                     score = 0
+                    shards = 0
                 },
                 onShare = { shareRun(context, score) }
             )
@@ -276,8 +297,11 @@ private fun TitleOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp)
-            .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 24.dp, bottom = 24.dp),
+            .padding(horizontal = 26.dp)
+            .padding(
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 22.dp,
+                bottom = 22.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -286,7 +310,7 @@ private fun TitleOverlay(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "✦  A COSMIC RUN",
+                text = "✦  A 3D COSMIC RUN",
                 style = TextStyle(
                     color = StarCyan.copy(alpha = 0.85f),
                     fontSize = 10.sp,
@@ -297,7 +321,7 @@ private fun TitleOverlay(
             SoundToggle(muted = muted, onToggle = onToggleSound)
         }
 
-        Spacer(Modifier.height(64.dp))
+        Spacer(Modifier.height(58.dp))
 
         Text(
             text = "ASTRA",
@@ -375,7 +399,7 @@ private fun TitleOverlay(
             )
         }
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(26.dp))
 
         Text(
             text = "TAP TO LAUNCH",
@@ -386,13 +410,19 @@ private fun TitleOverlay(
                 fontWeight = FontWeight.SemiBold
             )
         )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "tap to jump · tap again to double-jump",
-            style = TextStyle(color = MutedText.copy(alpha = 0.85f), fontSize = 11.sp, letterSpacing = 0.6.sp)
-        )
 
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(18.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ControlChip("← →", "DRIFT")
+            ControlChip("TAP / ↑", "JUMP ×2")
+            ControlChip("↓", "SLIDE")
+        }
+
+        Spacer(Modifier.height(28.dp))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -404,21 +434,53 @@ private fun TitleOverlay(
             Text("·", color = MutedText.copy(alpha = 0.5f), fontSize = 11.sp)
             FooterLink("GitHub") { onOpenLink(REPO_URL) }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "v1.0.0 · no ads · no permissions",
+            text = "v1.1.0 · 3D · no ads · no permissions",
             style = TextStyle(color = MutedText.copy(alpha = 0.45f), fontSize = 9.sp, letterSpacing = 1.sp)
         )
     }
 }
 
 @Composable
-private fun Hud(score: Int, best: Int, onPause: () -> Unit) {
+private fun ControlChip(keys: String, label: String) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x14FFFFFF))
+            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = keys,
+            style = TextStyle(
+                color = StarCyan.copy(alpha = 0.9f),
+                fontSize = 9.sp,
+                letterSpacing = 0.6.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = TextStyle(
+                color = MutedText,
+                fontSize = 8.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.Medium
+            )
+        )
+    }
+}
+
+@Composable
+private fun Hud(score: Int, best: Int, shards: Int, onPause: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp)
-            .padding(horizontal = 22.dp)
+            .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 16.dp)
+            .padding(horizontal = 20.dp)
     ) {
         Column(
             modifier = Modifier.align(Alignment.TopCenter),
@@ -444,6 +506,29 @@ private fun Hud(score: Int, best: Int, onPause: () -> Unit) {
                 )
             )
         }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x14FFFFFF))
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(50))
+                .padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("◈", style = TextStyle(color = StardustGold, fontSize = 11.sp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "$shards",
+                style = TextStyle(
+                    color = StardustGold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
+
         PauseButton(
             modifier = Modifier.align(Alignment.TopEnd),
             onClick = onPause
@@ -502,7 +587,7 @@ private fun GameOverOverlay(
     score: Int,
     best: Int,
     newBest: Boolean,
-    stardust: Int,
+    shards: Int,
     onRetry: () -> Unit,
     onHome: () -> Unit,
     onShare: () -> Unit
@@ -580,7 +665,7 @@ private fun GameOverOverlay(
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
                 Stat("BEST", "$best")
-                Stat("STARDUST", "$stardust")
+                Stat("SHARDS", "$shards")
             }
 
             Spacer(Modifier.height(38.dp))
@@ -721,7 +806,7 @@ private fun FooterLink(text: String, onClick: () -> Unit) {
 /* ------------------------------------------------------------------------- */
 
 private fun haptic(view: View, type: Int) {
-    view.performHapticFeedback(type)
+    view.post { view.performHapticFeedback(type) }
 }
 
 private fun openUrl(context: Context, url: String) {
@@ -735,7 +820,7 @@ private fun openUrl(context: Context, url: String) {
 
 private fun shareRun(context: Context, score: Int) {
     runCatching {
-        val text = "I scored $score in Astra Drift ✦ — a cosmic endless runner. Can you outrun the dark?"
+        val text = "I scored $score in Astra Drift ✦ — a 3D cosmic endless runner. Can you outrun the dark?"
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)

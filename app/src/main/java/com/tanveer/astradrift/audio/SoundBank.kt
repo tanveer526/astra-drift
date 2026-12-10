@@ -35,6 +35,7 @@ class SoundBank(context: Context) {
     private val doubleId: Int
     private val starId: Int
     private val landId: Int
+    private val slideId: Int
     private val hitId: Int
     private val startId: Int
 
@@ -43,6 +44,7 @@ class SoundBank(context: Context) {
         doubleId = load(context, "double", sweep(0.16f, 640f, 1180f, 0.38f, 10f, harmonic = 0.25f))
         starId = load(context, "star", concat(sweep(0.06f, 1175f, 1175f, 0.30f, 18f), sweep(0.09f, 1568f, 1568f, 0.28f, 14f)))
         landId = load(context, "land", sweep(0.10f, 170f, 85f, 0.30f, 24f, noise = 0.18f))
+        slideId = load(context, "slide", sweep(0.26f, 900f, 190f, 0.24f, 9f, noise = 0.34f))
         hitId = load(context, "hit", concat(sweep(0.34f, 200f, 54f, 0.45f, 7f, noise = 0.40f), sweep(0.20f, 90f, 40f, 0.30f, 9f, noise = 0.25f)))
         startId = load(context, "start", sweep(0.30f, 300f, 940f, 0.30f, 5f, harmonic = 0.30f))
     }
@@ -54,6 +56,8 @@ class SoundBank(context: Context) {
     fun star(combo: Int = 0) = play(starId, 0.55f, rate = 1f + (combo % 5) * 0.05f)
 
     fun land() = play(landId, 0.35f, rate = 1f)
+
+    fun slide() = play(slideId, 0.45f, rate = 1f)
 
     fun hit() = play(hitId, 0.85f, rate = 1f)
 
