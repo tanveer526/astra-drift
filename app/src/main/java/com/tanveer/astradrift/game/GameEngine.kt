@@ -236,7 +236,7 @@ class GameEngine {
                             life = 0.9f,
                             maxLife = 0.9f,
                             size = unit * (0.002f + rng.nextFloat() * 0.002f),
-                            color = if (rng.nextBoolean()) LONG_LIGHT else LONG_CYAN,
+                            color = if (rng.nextBoolean()) C_LIGHT else C_CYAN,
                             drag = 0.6f
                         )
                     )
@@ -303,7 +303,7 @@ class GameEngine {
                     life = 0.38f + rng.nextFloat() * 0.24f,
                     maxLife = 0.62f,
                     size = radius * (0.16f + rng.nextFloat() * 0.22f),
-                    color = if (rng.nextFloat() < 0.3f) LONG_CYAN else LONG_VIOLET,
+                    color = if (rng.nextFloat() < 0.3f) C_CYAN else C_VIOLET,
                     drag = 0.8f
                 )
             )
@@ -344,7 +344,7 @@ class GameEngine {
             if (dist2(playerX, playerY, s.x, s.y) < pick * pick) {
                 s.taken = true
                 starsTaken++
-                popups.add(Popup(s.x, s.y - unit * 0.02f, "+10", 0.7f, LONG_GOLD))
+                popups.add(Popup(s.x, s.y - unit * 0.02f, "+10", 0.7f, C_GOLD))
                 emitBurst(s.x, s.y, 9, LONG_GOLD, 0.34f)
                 onEvent?.invoke(GameEvent.STAR)
             }
@@ -521,7 +521,12 @@ class GameEngine {
 
 }
 
-private val LONG_LIGHT = longArrayOf(0xFFFFF1D6L, 0xFFFFFFFFL)
-private val LONG_CYAN = longArrayOf(0xFF6FE6FFL, 0xFFB8F6FFL)
-private val LONG_GOLD = longArrayOf(0xFFFFC96BL, 0xFFFFE9B8L)
+private const val C_LIGHT = 0xFFFFF1D6L
+private const val C_CYAN = 0xFF6FE6FFL
+private const val C_GOLD = 0xFFFFC96BL
+private const val C_VIOLET = 0xFF9C7BFFL
+
+private val LONG_LIGHT = longArrayOf(C_LIGHT, 0xFFFFFFFFL)
+private val LONG_CYAN = longArrayOf(C_CYAN, 0xFFB8F6FFL)
+private val LONG_GOLD = longArrayOf(C_GOLD, 0xFFFFE9B8L)
 private val LONG_HIT = longArrayOf(0xFFFF5F7EL, 0xFFB36BFFL, 0xFFFFFFFFL)
