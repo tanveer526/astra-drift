@@ -436,7 +436,7 @@ private fun TitleOverlay(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "v1.1.0 · 3D · no ads · no permissions",
+            text = "v1.1.1 · 3D · no ads · no permissions",
             style = TextStyle(color = MutedText.copy(alpha = 0.45f), fontSize = 9.sp, letterSpacing = 1.sp)
         )
     }

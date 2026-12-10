@@ -70,7 +70,7 @@ Without those secrets the workflow still builds an installable APK signed with t
 ## Continuous delivery
 
 - Every push / PR builds `assembleRelease` and uploads the APK as an artifact.
-- Pushing a tag like `v1.1.0` publishes a GitHub Release with `astra-drift.apk` attached,
+- Pushing a tag like `v1.1.1` publishes a GitHub Release with `astra-drift.apk` attached,
   which is the stable download link used by the site:
 
 ```

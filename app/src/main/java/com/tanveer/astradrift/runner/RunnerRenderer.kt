@@ -175,12 +175,18 @@ class RunnerRenderer(private val engine: RunnerEngine) : GLSurfaceView.Renderer 
         val sx = sin(engine.time * 71f) * shake * 0.16f
         val sy = cos(engine.time * 57f) * shake * 0.11f
 
-        val eyeX = engine.playerX * 0.30f + sx
+        var eyeX = engine.playerX * 0.30f + sx
         val eyeY = 4.15f + engine.playerY * 0.20f + sy
         val eyeZ = 8.7f
-        val lookX = engine.playerX * 0.22f
+        var lookX = engine.playerX * 0.22f
         val lookY = 1.20f + engine.playerY * 0.12f
         val lookZ = -9.5f
+
+        if (engine.state == RunState.READY) {
+            val sway = sin(engine.time * 0.42f)
+            eyeX += sway * 1.15f
+            lookX += sway * 0.35f
+        }
 
         Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, lookX, lookY, lookZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
@@ -410,8 +416,24 @@ class RunnerRenderer(private val engine: RunnerEngine) : GLSurfaceView.Renderer 
             push(RunnerEngine.laneX(s.lane), s.y, s.z, 1.0f * pulse, 0.78f * pulse, 0.38f * pulse, 1.15f)
         }
 
+        for (o in engine.obstacles) {
+            if (o.z < -150f || o.z > 18f) continue
+            val x = RunnerEngine.laneX(o.lane)
+            when (o.kind) {
+                RunnerObstacle.Kind.PYLON ->
+                    push(x, 2.62f, o.z + 0.30f, 1.0f, 0.24f, 0.48f, 1.15f)
+
+                RunnerObstacle.Kind.LOW_GATE ->
+                    push(x, 0.55f, o.z + 0.30f, 1.0f, 0.46f, 0.24f, 0.95f)
+
+                RunnerObstacle.Kind.HIGH_ARCH ->
+                    push(x, 1.98f, o.z + 0.30f, 0.48f, 0.36f, 1.0f, 1.15f)
+            }
+        }
+
         if (engine.state == RunState.RUNNING || engine.state == RunState.READY) {
             push(engine.playerX, engine.playerY + 1.08f, 0.36f, 0.42f, 0.62f, 1.0f, 0.55f)
+            push(engine.playerX, engine.playerY + 1.26f, 0.02f, 0.30f, 0.70f, 1.0f, 0.42f)
         }
 
         if (count == 0) return
